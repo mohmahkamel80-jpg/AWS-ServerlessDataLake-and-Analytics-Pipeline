@@ -1,0 +1,4 @@
+pytest>=8
+PyYAML>=6
+boto3>=1.34
+pyspark==3.3.4   # same Spark version as the Glue 4.0 runtime (needs Java 8, 11 or 17)

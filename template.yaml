@@ -1,0 +1,810 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Serverless data lake and analytics pipeline for a retail use case.
+  Kinesis Data Firehose lands JSON orders in an S3 raw zone; Glue crawlers populate the Data Catalog;
+  Glue Spark jobs produce partitioned Parquet (curated zone) and KPI tables (aggregated zone);
+  Athena queries the lake; QuickSight (optional) visualises KPIs from SPICE.
+
+# ---------------------------------------------------------------------------
+# Parameters
+# ---------------------------------------------------------------------------
+Parameters:
+  ProjectName:
+    Type: String
+    Default: retail-lake
+    AllowedPattern: '^[a-z0-9-]{3,20}$'
+    Description: Prefix for resource names (lowercase letters, digits, hyphens). Must be unique per account and region.
+  DatabaseName:
+    Type: String
+    Default: retail_lake
+    AllowedPattern: '^[a-z][a-z0-9_]{2,40}$'
+    Description: Glue Data Catalog database (Athena needs lowercase letters, digits and underscores).
+  FirehoseBufferSeconds:
+    Type: Number
+    Default: 60
+    MinValue: 60
+    MaxValue: 900
+    Description: Firehose delivers to S3 when this many seconds passed or the size limit is reached.
+  FirehoseBufferMB:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    MaxValue: 128
+    Description: Firehose delivers to S3 when this many MB are buffered or the time limit is reached.
+  RawRetentionDays:
+    Type: Number
+    Default: 730
+    MinValue: 200
+    Description: Raw zone objects are deleted after this many days (must be after the 180-day Glacier transition).
+  GlueWorkerType:
+    Type: String
+    Default: G.1X
+    AllowedValues: [G.1X, G.2X]
+  GlueNumberOfWorkers:
+    Type: Number
+    Default: 2
+    MinValue: 2
+    MaxValue: 10
+    Description: Workers per Glue job (2 is the minimum and plenty for demo volumes).
+  AggregationLookbackDays:
+    Type: Number
+    Default: 7
+    MinValue: 1
+    Description: The aggregation job recomputes the KPI tables for this many most recent days.
+  EnableSchedule:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: 'true runs the pipeline on ScheduleExpression. false means start it manually (aws glue start-workflow-run).'
+  ScheduleExpression:
+    Type: String
+    Default: cron(0 1 * * ? *)
+    Description: Glue workflow schedule in UTC (used when EnableSchedule is true). Default is daily at 01:00.
+  QuickSightPrincipalArn:
+    Type: String
+    Default: ''
+    Description: >
+      Optional. ARN of the QuickSight user or group that should own the data source and SPICE datasets, for example
+      arn:aws:quicksight:us-east-1:111122223333:user/default/my-user. Leave empty to skip QuickSight resources
+      (see docs/quicksight.md for the manual steps).
+
+Conditions:
+  ScheduleEnabled: !Equals [!Ref EnableSchedule, 'true']
+  HasQuickSight: !Not [!Equals [!Ref QuickSightPrincipalArn, '']]
+
+Resources:
+  # -------------------------------------------------------------------------
+  # Storage: one lake bucket (raw / curated / aggregated zones) + Athena results bucket
+  # -------------------------------------------------------------------------
+  LakeBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${ProjectName}-lake-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: RawZoneTierThenArchiveThenExpire
+            Status: Enabled
+            Prefix: raw/
+            Transitions:
+              - StorageClass: INTELLIGENT_TIERING
+                TransitionInDays: 0
+              - StorageClass: GLACIER_IR
+                TransitionInDays: 180
+            ExpirationInDays: !Ref RawRetentionDays
+          - Id: CuratedZoneIntelligentTiering
+            Status: Enabled
+            Prefix: curated/
+            Transitions:
+              - StorageClass: INTELLIGENT_TIERING
+                TransitionInDays: 0
+          # aggregated/ stays in S3 Standard on purpose: the KPI tables are tiny and queried constantly,
+          # and objects under 128 KB are never auto-tiered by Intelligent-Tiering anyway.
+          - Id: ExpireFirehoseErrors
+            Status: Enabled
+            Prefix: errors/
+            ExpirationInDays: 30
+          - Id: ExpireQuarantine
+            Status: Enabled
+            Prefix: quarantine/
+            ExpirationInDays: 90
+          - Id: ExpireGlueTemp
+            Status: Enabled
+            Prefix: tmp/
+            ExpirationInDays: 7
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  LakeBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref LakeBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt LakeBucket.Arn
+              - !Sub '${LakeBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+
+  AthenaResultsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${ProjectName}-athena-results-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireQueryResults
+            Status: Enabled
+            ExpirationInDays: 7
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  AthenaResultsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AthenaResultsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt AthenaResultsBucket.Arn
+              - !Sub '${AthenaResultsBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+
+  # -------------------------------------------------------------------------
+  # Ingestion: Kinesis Data Firehose -> S3 raw zone
+  # -------------------------------------------------------------------------
+  FirehoseLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/kinesisfirehose/${ProjectName}-orders'
+      RetentionInDays: 14
+
+  FirehoseLogStream:
+    Type: AWS::Logs::LogStream
+    Properties:
+      LogGroupName: !Ref FirehoseLogGroup
+      LogStreamName: S3Delivery
+
+  FirehoseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: firehose.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                'sts:ExternalId': !Ref AWS::AccountId
+      Policies:
+        - PolicyName: DeliverToLakeBucket
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:AbortMultipartUpload
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                  - s3:ListBucketMultipartUploads
+                Resource: !GetAtt LakeBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                Resource:
+                  - !Sub '${LakeBucket.Arn}/raw/*'
+                  - !Sub '${LakeBucket.Arn}/errors/*'
+              - Effect: Allow
+                Action: logs:PutLogEvents
+                Resource: !GetAtt FirehoseLogGroup.Arn
+
+  OrdersDeliveryStream:
+    Type: AWS::KinesisFirehose::DeliveryStream
+    Properties:
+      DeliveryStreamName: !Sub '${ProjectName}-orders'
+      DeliveryStreamType: DirectPut
+      DeliveryStreamEncryptionConfigurationInput:
+        KeyType: AWS_OWNED_CMK
+      ExtendedS3DestinationConfiguration:
+        BucketARN: !GetAtt LakeBucket.Arn
+        RoleARN: !GetAtt FirehoseRole.Arn
+        # Hive-style partition folder so the crawler registers ingest_date as a partition column
+        Prefix: 'raw/orders/ingest_date=!{timestamp:yyyy-MM-dd}/'
+        ErrorOutputPrefix: 'errors/orders/!{firehose:error-output-type}/ingest_date=!{timestamp:yyyy-MM-dd}/'
+        BufferingHints:
+          IntervalInSeconds: !Ref FirehoseBufferSeconds
+          SizeInMBs: !Ref FirehoseBufferMB
+        CompressionFormat: GZIP
+        CloudWatchLoggingOptions:
+          Enabled: true
+          LogGroupName: !Ref FirehoseLogGroup
+          LogStreamName: !Ref FirehoseLogStream
+
+  # -------------------------------------------------------------------------
+  # Glue: Data Catalog, crawlers, Spark ETL jobs, workflow
+  # -------------------------------------------------------------------------
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref DatabaseName
+        Description: Retail data lake (raw_, curated_ and agg_ tables)
+
+  GlueRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSGlueServiceRole'
+      Policies:
+        - PolicyName: LakeAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource: !GetAtt LakeBucket.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub '${LakeBucket.Arn}/raw/*'
+                  - !Sub '${LakeBucket.Arn}/curated/*'
+                  - !Sub '${LakeBucket.Arn}/aggregated/*'
+                  - !Sub '${LakeBucket.Arn}/scripts/*'
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub '${LakeBucket.Arn}/curated/*'
+                  - !Sub '${LakeBucket.Arn}/aggregated/*'
+                  - !Sub '${LakeBucket.Arn}/quarantine/*'
+                  - !Sub '${LakeBucket.Arn}/tmp/*'
+
+  RawCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: !Sub '${ProjectName}-raw-crawler'
+      Description: Infers the schema of the raw JSON orders and registers daily partitions
+      Role: !GetAtt GlueRole.Arn
+      DatabaseName: !Ref GlueDatabase
+      TablePrefix: raw_
+      Targets:
+        S3Targets:
+          - Path: !Sub 's3://${LakeBucket}/raw/orders/'
+      SchemaChangePolicy:
+        UpdateBehavior: UPDATE_IN_DATABASE
+        DeleteBehavior: LOG
+
+  CuratedCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: !Sub '${ProjectName}-curated-crawler'
+      Description: Registers the curated Parquet table and its order_date partitions
+      Role: !GetAtt GlueRole.Arn
+      DatabaseName: !Ref GlueDatabase
+      TablePrefix: curated_
+      Targets:
+        S3Targets:
+          - Path: !Sub 's3://${LakeBucket}/curated/orders/'
+      SchemaChangePolicy:
+        UpdateBehavior: UPDATE_IN_DATABASE
+        DeleteBehavior: LOG
+
+  AggregatedCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: !Sub '${ProjectName}-aggregated-crawler'
+      Description: Registers the KPI tables of the aggregated zone
+      Role: !GetAtt GlueRole.Arn
+      DatabaseName: !Ref GlueDatabase
+      TablePrefix: agg_
+      Targets:
+        S3Targets:
+          - Path: !Sub 's3://${LakeBucket}/aggregated/daily_sales/'
+          - Path: !Sub 's3://${LakeBucket}/aggregated/product_daily/'
+      SchemaChangePolicy:
+        UpdateBehavior: UPDATE_IN_DATABASE
+        DeleteBehavior: LOG
+
+  RawToCuratedJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub '${ProjectName}-raw-to-curated'
+      Description: Cleans and validates raw JSON orders and writes partitioned Parquet (invalid rows go to quarantine/)
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: '4.0'
+      WorkerType: !Ref GlueWorkerType
+      NumberOfWorkers: !Ref GlueNumberOfWorkers
+      MaxRetries: 1
+      Timeout: 30
+      Command:
+        Name: glueetl
+        PythonVersion: '3'
+        ScriptLocation: !Sub 's3://${LakeBucket}/scripts/etl_raw_to_curated.py'
+      DefaultArguments:
+        '--job-language': python
+        '--job-bookmark-option': job-bookmark-enable
+        '--enable-metrics': 'true'
+        '--enable-continuous-cloudwatch-log': 'true'
+        '--TempDir': !Sub 's3://${LakeBucket}/tmp/'
+        '--extra-py-files': !Sub 's3://${LakeBucket}/scripts/transforms.py'
+        '--DATABASE': !Ref DatabaseName
+        '--RAW_TABLE': raw_orders
+        '--CURATED_PATH': !Sub 's3://${LakeBucket}/curated/orders/'
+        '--QUARANTINE_PATH': !Sub 's3://${LakeBucket}/quarantine/orders/'
+
+  CuratedToAggregatedJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Sub '${ProjectName}-curated-to-aggregated'
+      Description: Builds the daily KPI tables (sales by channel/country/category and product performance)
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: '4.0'
+      WorkerType: !Ref GlueWorkerType
+      NumberOfWorkers: !Ref GlueNumberOfWorkers
+      MaxRetries: 1
+      Timeout: 30
+      Command:
+        Name: glueetl
+        PythonVersion: '3'
+        ScriptLocation: !Sub 's3://${LakeBucket}/scripts/etl_curated_to_aggregated.py'
+      DefaultArguments:
+        '--job-language': python
+        '--job-bookmark-option': job-bookmark-disable
+        '--enable-metrics': 'true'
+        '--enable-continuous-cloudwatch-log': 'true'
+        '--TempDir': !Sub 's3://${LakeBucket}/tmp/'
+        '--extra-py-files': !Sub 's3://${LakeBucket}/scripts/transforms.py'
+        '--DATABASE': !Ref DatabaseName
+        '--CURATED_TABLE': curated_orders
+        '--AGGREGATED_PATH': !Sub 's3://${LakeBucket}/aggregated/'
+        '--LOOKBACK_DAYS': !Ref AggregationLookbackDays
+
+  PipelineWorkflow:
+    Type: AWS::Glue::Workflow
+    Properties:
+      Name: !Sub '${ProjectName}-pipeline'
+      Description: raw crawler -> raw-to-curated job -> curated crawler -> aggregation job -> aggregated crawler
+
+  StartTrigger:
+    Type: AWS::Glue::Trigger
+    Properties:
+      Name: !Sub '${ProjectName}-start'
+      WorkflowName: !Ref PipelineWorkflow
+      Type: !If [ScheduleEnabled, SCHEDULED, ON_DEMAND]
+      Schedule: !If [ScheduleEnabled, !Ref ScheduleExpression, !Ref 'AWS::NoValue']
+      StartOnCreation: !If [ScheduleEnabled, true, !Ref 'AWS::NoValue']
+      Actions:
+        - CrawlerName: !Ref RawCrawler
+
+  RawCrawledTrigger:
+    Type: AWS::Glue::Trigger
+    Properties:
+      Name: !Sub '${ProjectName}-after-raw-crawl'
+      WorkflowName: !Ref PipelineWorkflow
+      Type: CONDITIONAL
+      StartOnCreation: true
+      Predicate:
+        Logical: AND
+        Conditions:
+          - LogicalOperator: EQUALS
+            CrawlerName: !Ref RawCrawler
+            CrawlState: SUCCEEDED
+      Actions:
+        - JobName: !Ref RawToCuratedJob
+
+  CuratedJobDoneTrigger:
+    Type: AWS::Glue::Trigger
+    Properties:
+      Name: !Sub '${ProjectName}-after-curated-job'
+      WorkflowName: !Ref PipelineWorkflow
+      Type: CONDITIONAL
+      StartOnCreation: true
+      Predicate:
+        Logical: AND
+        Conditions:
+          - LogicalOperator: EQUALS
+            JobName: !Ref RawToCuratedJob
+            State: SUCCEEDED
+      Actions:
+        - CrawlerName: !Ref CuratedCrawler
+
+  CuratedCrawledTrigger:
+    Type: AWS::Glue::Trigger
+    Properties:
+      Name: !Sub '${ProjectName}-after-curated-crawl'
+      WorkflowName: !Ref PipelineWorkflow
+      Type: CONDITIONAL
+      StartOnCreation: true
+      Predicate:
+        Logical: AND
+        Conditions:
+          - LogicalOperator: EQUALS
+            CrawlerName: !Ref CuratedCrawler
+            CrawlState: SUCCEEDED
+      Actions:
+        - JobName: !Ref CuratedToAggregatedJob
+
+  AggregationDoneTrigger:
+    Type: AWS::Glue::Trigger
+    Properties:
+      Name: !Sub '${ProjectName}-after-aggregation-job'
+      WorkflowName: !Ref PipelineWorkflow
+      Type: CONDITIONAL
+      StartOnCreation: true
+      Predicate:
+        Logical: AND
+        Conditions:
+          - LogicalOperator: EQUALS
+            JobName: !Ref CuratedToAggregatedJob
+            State: SUCCEEDED
+      Actions:
+        - CrawlerName: !Ref AggregatedCrawler
+
+  # -------------------------------------------------------------------------
+  # Athena: workgroup with guard rails + saved queries
+  # -------------------------------------------------------------------------
+  AthenaWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: !Sub '${ProjectName}-analytics'
+      Description: Queries against the retail data lake
+      State: ENABLED
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: true
+        BytesScannedCutoffPerQuery: 10737418240 # 10 GB per query
+        EngineVersion:
+          SelectedEngineVersion: Athena engine version 3
+        ResultConfiguration:
+          OutputLocation: !Sub 's3://${AthenaResultsBucket}/athena/'
+          EncryptionConfiguration:
+            EncryptionOption: SSE_S3
+
+  DailyRevenueQuery:
+    Type: AWS::Athena::NamedQuery
+    Properties:
+      Name: 01 - Daily net revenue, last 30 days
+      Description: Revenue and order count per day from the aggregated zone
+      Database: !Ref DatabaseName
+      WorkGroup: !Ref AthenaWorkGroup
+      QueryString: |
+        SELECT CAST(order_date AS date) AS order_date,
+               SUM(net_revenue)         AS net_revenue,
+               SUM(completed_orders)    AS completed_orders
+        FROM agg_daily_sales
+        WHERE CAST(order_date AS date) >= date_add('day', -30, current_date)
+        GROUP BY 1
+        ORDER BY 1;
+
+  ChannelMixQuery:
+    Type: AWS::Athena::NamedQuery
+    Properties:
+      Name: 02 - Revenue by channel and country
+      Description: Where does the revenue come from?
+      Database: !Ref DatabaseName
+      WorkGroup: !Ref AthenaWorkGroup
+      QueryString: |
+        SELECT channel,
+               country,
+               SUM(net_revenue)      AS net_revenue,
+               SUM(completed_orders) AS completed_orders,
+               ROUND(SUM(net_revenue) / NULLIF(SUM(completed_orders), 0), 2) AS avg_order_value
+        FROM agg_daily_sales
+        GROUP BY 1, 2
+        ORDER BY net_revenue DESC;
+
+  TopProductsQuery:
+    Type: AWS::Athena::NamedQuery
+    Properties:
+      Name: 03 - Top 10 products by revenue
+      Description: Best sellers across the whole data set
+      Database: !Ref DatabaseName
+      WorkGroup: !Ref AthenaWorkGroup
+      QueryString: |
+        SELECT product_id,
+               product_name,
+               category,
+               SUM(units_sold)  AS units_sold,
+               SUM(net_revenue) AS net_revenue
+        FROM agg_product_daily
+        GROUP BY 1, 2, 3
+        ORDER BY net_revenue DESC
+        LIMIT 10;
+
+  # -------------------------------------------------------------------------
+  # Least-privilege managed policies for producers and analysts
+  # -------------------------------------------------------------------------
+  ProducerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach to the users or roles that send orders to the Firehose delivery stream
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - firehose:PutRecord
+              - firehose:PutRecordBatch
+            Resource: !GetAtt OrdersDeliveryStream.Arn
+
+  AnalystPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Attach to analysts who run Athena queries on the curated and aggregated zones
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - athena:StartQueryExecution
+              - athena:StopQueryExecution
+              - athena:GetQueryExecution
+              - athena:GetQueryResults
+              - athena:GetWorkGroup
+              - athena:ListNamedQueries
+              - athena:GetNamedQuery
+            Resource: !Sub 'arn:${AWS::Partition}:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${AthenaWorkGroup}'
+          - Effect: Allow
+            Action:
+              - glue:GetDatabase
+              - glue:GetDatabases
+              - glue:GetTable
+              - glue:GetTables
+              - glue:GetPartition
+              - glue:GetPartitions
+              - glue:BatchGetPartition
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog'
+              - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${DatabaseName}'
+              - !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${DatabaseName}/*'
+          - Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:ListBucket
+              - s3:GetBucketLocation
+            Resource:
+              - !GetAtt LakeBucket.Arn
+              - !Sub '${LakeBucket.Arn}/curated/*'
+              - !Sub '${LakeBucket.Arn}/aggregated/*'
+          - Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:ListBucket
+              - s3:GetBucketLocation
+              - s3:AbortMultipartUpload
+            Resource:
+              - !GetAtt AthenaResultsBucket.Arn
+              - !Sub '${AthenaResultsBucket.Arn}/*'
+
+  # -------------------------------------------------------------------------
+  # QuickSight (optional): Athena data source + SPICE datasets refreshed daily.
+  # Needs an active QuickSight subscription in this region. Dashboards are built in the console (docs/quicksight.md).
+  # -------------------------------------------------------------------------
+  QuickSightDataSource:
+    Type: AWS::QuickSight::DataSource
+    Condition: HasQuickSight
+    Properties:
+      AwsAccountId: !Ref AWS::AccountId
+      DataSourceId: !Sub '${ProjectName}-athena'
+      Name: !Sub '${ProjectName} Athena'
+      Type: ATHENA
+      DataSourceParameters:
+        AthenaParameters:
+          WorkGroup: !Ref AthenaWorkGroup
+      Permissions:
+        - Principal: !Ref QuickSightPrincipalArn
+          Actions:
+            - quicksight:DescribeDataSource
+            - quicksight:DescribeDataSourcePermissions
+            - quicksight:PassDataSource
+            - quicksight:UpdateDataSource
+            - quicksight:DeleteDataSource
+            - quicksight:UpdateDataSourcePermissions
+
+  DailySalesDataSet:
+    Type: AWS::QuickSight::DataSet
+    Condition: HasQuickSight
+    Properties:
+      AwsAccountId: !Ref AWS::AccountId
+      DataSetId: !Sub '${ProjectName}-daily-sales'
+      Name: Daily sales KPIs
+      ImportMode: SPICE
+      PhysicalTableMap:
+        DailySales:
+          CustomSql:
+            DataSourceArn: !GetAtt QuickSightDataSource.Arn
+            Name: daily_sales
+            SqlQuery: !Sub |
+              SELECT CAST(order_date AS date) AS order_date, channel, country, category,
+                     CAST(orders AS bigint) AS orders,
+                     CAST(completed_orders AS bigint) AS completed_orders,
+                     CAST(cancelled_orders AS bigint) AS cancelled_orders,
+                     CAST(refunded_orders AS bigint) AS refunded_orders,
+                     CAST(units_sold AS bigint) AS units_sold,
+                     CAST(unique_customers AS bigint) AS unique_customers,
+                     CAST(net_revenue AS decimal(18,2)) AS net_revenue,
+                     CAST(total_discount AS decimal(18,2)) AS total_discount
+              FROM "${DatabaseName}"."agg_daily_sales"
+            Columns:
+              - {Name: order_date, Type: DATETIME}
+              - {Name: channel, Type: STRING}
+              - {Name: country, Type: STRING}
+              - {Name: category, Type: STRING}
+              - {Name: orders, Type: INTEGER}
+              - {Name: completed_orders, Type: INTEGER}
+              - {Name: cancelled_orders, Type: INTEGER}
+              - {Name: refunded_orders, Type: INTEGER}
+              - {Name: units_sold, Type: INTEGER}
+              - {Name: unique_customers, Type: INTEGER}
+              - {Name: net_revenue, Type: DECIMAL}
+              - {Name: total_discount, Type: DECIMAL}
+      Permissions:
+        - Principal: !Ref QuickSightPrincipalArn
+          Actions:
+            - quicksight:DescribeDataSet
+            - quicksight:DescribeDataSetPermissions
+            - quicksight:PassDataSet
+            - quicksight:DescribeIngestion
+            - quicksight:ListIngestions
+            - quicksight:UpdateDataSet
+            - quicksight:DeleteDataSet
+            - quicksight:CreateIngestion
+            - quicksight:CancelIngestion
+            - quicksight:UpdateDataSetPermissions
+
+  ProductDailyDataSet:
+    Type: AWS::QuickSight::DataSet
+    Condition: HasQuickSight
+    Properties:
+      AwsAccountId: !Ref AWS::AccountId
+      DataSetId: !Sub '${ProjectName}-product-daily'
+      Name: Daily product performance
+      ImportMode: SPICE
+      PhysicalTableMap:
+        ProductDaily:
+          CustomSql:
+            DataSourceArn: !GetAtt QuickSightDataSource.Arn
+            Name: product_daily
+            SqlQuery: !Sub |
+              SELECT CAST(order_date AS date) AS order_date, product_id, product_name, category,
+                     CAST(orders AS bigint) AS orders,
+                     CAST(units_sold AS bigint) AS units_sold,
+                     CAST(net_revenue AS decimal(18,2)) AS net_revenue
+              FROM "${DatabaseName}"."agg_product_daily"
+            Columns:
+              - {Name: order_date, Type: DATETIME}
+              - {Name: product_id, Type: STRING}
+              - {Name: product_name, Type: STRING}
+              - {Name: category, Type: STRING}
+              - {Name: orders, Type: INTEGER}
+              - {Name: units_sold, Type: INTEGER}
+              - {Name: net_revenue, Type: DECIMAL}
+      Permissions:
+        - Principal: !Ref QuickSightPrincipalArn
+          Actions:
+            - quicksight:DescribeDataSet
+            - quicksight:DescribeDataSetPermissions
+            - quicksight:PassDataSet
+            - quicksight:DescribeIngestion
+            - quicksight:ListIngestions
+            - quicksight:UpdateDataSet
+            - quicksight:DeleteDataSet
+            - quicksight:CreateIngestion
+            - quicksight:CancelIngestion
+            - quicksight:UpdateDataSetPermissions
+
+  DailySalesRefresh:
+    Type: AWS::QuickSight::RefreshSchedule
+    Condition: HasQuickSight
+    DependsOn: DailySalesDataSet
+    Properties:
+      AwsAccountId: !Ref AWS::AccountId
+      DataSetId: !Sub '${ProjectName}-daily-sales'
+      Schedule:
+        ScheduleId: daily-refresh
+        RefreshType: FULL_REFRESH
+        ScheduleFrequency:
+          Interval: DAILY
+          TimeOfTheDay: '03:00'
+          Timezone: UTC
+
+  ProductDailyRefresh:
+    Type: AWS::QuickSight::RefreshSchedule
+    Condition: HasQuickSight
+    DependsOn: ProductDailyDataSet
+    Properties:
+      AwsAccountId: !Ref AWS::AccountId
+      DataSetId: !Sub '${ProjectName}-product-daily'
+      Schedule:
+        ScheduleId: daily-refresh
+        RefreshType: FULL_REFRESH
+        ScheduleFrequency:
+          Interval: DAILY
+          TimeOfTheDay: '03:00'
+          Timezone: UTC
+
+Outputs:
+  LakeBucketName:
+    Description: Data lake bucket (raw/, curated/, aggregated/, quarantine/ prefixes)
+    Value: !Ref LakeBucket
+  AthenaResultsBucketName:
+    Description: Bucket holding Athena query results (expire after 7 days)
+    Value: !Ref AthenaResultsBucket
+  FirehoseStreamName:
+    Description: Send order records here (aws firehose put-record-batch or scripts/generate_orders.py)
+    Value: !Ref OrdersDeliveryStream
+  GlueDatabaseName:
+    Description: Glue Data Catalog database
+    Value: !Ref DatabaseName
+  WorkflowName:
+    Description: Glue workflow that runs crawlers and ETL jobs in order
+    Value: !Ref PipelineWorkflow
+  AthenaWorkGroupName:
+    Description: Athena workgroup to select when querying
+    Value: !Ref AthenaWorkGroup
+  ProducerPolicyArn:
+    Description: IAM policy that allows sending records to Firehose
+    Value: !Ref ProducerPolicy
+  AnalystPolicyArn:
+    Description: IAM policy for analysts using Athena
+    Value: !Ref AnalystPolicy
