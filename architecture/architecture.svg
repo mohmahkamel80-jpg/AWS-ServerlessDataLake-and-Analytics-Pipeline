@@ -1,0 +1,162 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1660" height="985" viewBox="0 0 1660 985" font-family="Liberation Sans, Arial, Helvetica, sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#232F3E"/></marker><marker id="arrow-side" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6B7785"/></marker></defs>
+<rect width="1660" height="985" fill="#ffffff"/>
+<text x="20" y="34" font-size="22" font-weight="bold" fill="#232F3E">Serverless Data Lake and Analytics Pipeline</text>
+<text x="20" y="56" font-size="13" fill="#687078">Kinesis Data Firehose + S3 + Glue + Athena + QuickSight</text>
+<rect x="175" y="64" width="1470" height="816" rx="6" fill="none" stroke="#232F3E" stroke-width="2"/>
+<text x="187" y="86" font-size="15" font-weight="bold" fill="#232F3E">AWS Cloud</text>
+<rect x="195" y="165" width="205" height="130" rx="8" fill="#F7F9FA" stroke="#8C98A4" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="207" y="187" font-size="13" font-weight="bold" fill="#545B64">Ingestion</text>
+<rect x="425" y="165" width="1060" height="130" rx="8" fill="#F7F9FA" stroke="#8C98A4" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="437" y="187" font-size="13" font-weight="bold" fill="#545B64">S3 data lake</text>
+<rect x="425" y="490" width="415" height="140" rx="8" fill="#F7F9FA" stroke="#8C98A4" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="437" y="512" font-size="13" font-weight="bold" fill="#545B64">Catalog</text>
+<rect x="855" y="490" width="630" height="340" rx="8" fill="#F7F9FA" stroke="#8C98A4" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="867" y="512" font-size="13" font-weight="bold" fill="#545B64">Analytics</text>
+<path d="M145.0,230.0 L222.0,230.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M378.0,230.0 L438.0,230.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M594.0,230.0 L654.0,230.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M810.0,230.0 L870.0,230.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1026.0,230.0 L1086.0,230.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1242.0,230.0 L1302.0,230.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1026.0,560.0 L1086.0,560.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1242.0,560.0 L1302.0,560.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1380.0,589.0 L1380.0,906.0" fill="none" stroke="#232F3E" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M516.0,531.0 L516.0,259.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M594.0,560.0 L654.0,560.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M732.0,531.0 L732.0,259.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M810.0,560.0 L870.0,560.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M948.0,531.0 L948.0,259.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<path d="M948.0,589.0 L948.0,731.0" fill="none" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arrow-side)"/>
+<rect x="523" y="388" width="75.19999999999999" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="526" y="400" font-size="11" fill="#545B64" text-anchor="start">infer schema</text>
+<rect x="739" y="388" width="69.6" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="742" y="400" font-size="11" fill="#545B64" text-anchor="start">read schema</text>
+<rect x="955" y="388" width="86.39999999999999" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="958" y="400" font-size="11" fill="#545B64" text-anchor="start">SQL on Parquet</text>
+<rect x="955" y="653" width="47.199999999999996" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="958" y="665" font-size="11" fill="#545B64" text-anchor="start">results</text>
+<rect x="603.2" y="540" width="41.599999999999994" height="16" fill="#ffffff" fill-opacity="0.9"/>
+<text x="624" y="552" font-size="11" fill="#545B64" text-anchor="middle">tables</text>
+<text x="1010" y="285" font-size="11" font-style="italic" fill="#687078">Intelligent-Tiering and lifecycle policies on every zone</text>
+<text x="437" y="618" font-size="11" font-style="italic" fill="#687078">crawls raw, curated and aggregated zones</text>
+<rect x="15.0" y="201.0" width="130" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="23.0" y="213" width="34" height="34" rx="5" fill="#232F3E"/>
+<text x="40.0" y="234" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">App</text>
+<text x="64.0" y="227" font-size="12.5" font-weight="bold" fill="#232F3E">Retail apps</text>
+<text x="64.0" y="243" font-size="10.5" fill="#687078">POS, web, app</text>
+<rect x="222.0" y="201.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="230.0" y="213" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="247.0" y="234" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">FH</text>
+<text x="271.0" y="227" font-size="12.5" font-weight="bold" fill="#232F3E">Data Firehose</text>
+<text x="271.0" y="243" font-size="10.5" fill="#687078">buffer + gzip</text>
+<rect x="438.0" y="201.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="446.0" y="213" width="34" height="34" rx="5" fill="#7AA116"/>
+<text x="463.0" y="234" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">S3</text>
+<text x="487.0" y="227" font-size="12.5" font-weight="bold" fill="#232F3E">S3 raw zone</text>
+<text x="487.0" y="243" font-size="10.5" fill="#687078">JSON (gzip)</text>
+<rect x="654.0" y="201.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="662.0" y="213" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="679.0" y="234" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">ETL</text>
+<text x="703.0" y="227" font-size="12.5" font-weight="bold" fill="#232F3E">Glue ETL</text>
+<text x="703.0" y="243" font-size="10.5" fill="#687078">JSON to Parquet</text>
+<rect x="870.0" y="201.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="878.0" y="213" width="34" height="34" rx="5" fill="#7AA116"/>
+<text x="895.0" y="234" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">S3</text>
+<text x="919.0" y="227" font-size="12.5" font-weight="bold" fill="#232F3E">S3 curated zone</text>
+<text x="919.0" y="243" font-size="10.5" fill="#687078">Parquet by date</text>
+<rect x="1086.0" y="201.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1094.0" y="213" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="1111.0" y="234" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">ETL</text>
+<text x="1135.0" y="227" font-size="12.5" font-weight="bold" fill="#232F3E">Glue ETL</text>
+<text x="1135.0" y="243" font-size="10.5" fill="#687078">daily KPI rollups</text>
+<rect x="1302.0" y="201.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1310.0" y="213" width="34" height="34" rx="5" fill="#7AA116"/>
+<text x="1327.0" y="234" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">S3</text>
+<text x="1351.0" y="227" font-size="12.5" font-weight="bold" fill="#232F3E">S3 aggregated</text>
+<text x="1351.0" y="243" font-size="10.5" fill="#687078">KPI tables</text>
+<rect x="438.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="446.0" y="543" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="463.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">CR</text>
+<text x="487.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">Glue Crawlers</text>
+<text x="487.0" y="573" font-size="10.5" fill="#687078">schema discovery</text>
+<rect x="654.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="662.0" y="543" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="679.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">DC</text>
+<text x="703.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">Glue Catalog</text>
+<text x="703.0" y="573" font-size="10.5" fill="#687078">central metadata</text>
+<rect x="870.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="878.0" y="543" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="895.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">ATH</text>
+<text x="919.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">Athena</text>
+<text x="919.0" y="573" font-size="10.5" fill="#687078">serverless SQL</text>
+<rect x="1086.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1094.0" y="543" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="1111.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">SP</text>
+<text x="1135.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">SPICE</text>
+<text x="1135.0" y="573" font-size="10.5" fill="#687078">in-memory cache</text>
+<rect x="1302.0" y="531.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1310.0" y="543" width="34" height="34" rx="5" fill="#8C4FFF"/>
+<text x="1327.0" y="564" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">QS</text>
+<text x="1351.0" y="557" font-size="12.5" font-weight="bold" fill="#232F3E">QuickSight</text>
+<text x="1351.0" y="573" font-size="10.5" fill="#687078">exec dashboard</text>
+<rect x="870.0" y="731.0" width="156" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="878.0" y="743" width="34" height="34" rx="5" fill="#7AA116"/>
+<text x="895.0" y="764" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">S3</text>
+<text x="919.0" y="757" font-size="12.5" font-weight="bold" fill="#232F3E">S3 results</text>
+<text x="919.0" y="773" font-size="10.5" fill="#687078">Athena output</text>
+<rect x="1310.0" y="906.0" width="140" height="58" rx="7" fill="#ffffff" stroke="#9AA5B1" stroke-width="1.5"/>
+<rect x="1318.0" y="918" width="34" height="34" rx="5" fill="#232F3E"/>
+<text x="1335.0" y="939" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">Web</text>
+<text x="1359.0" y="932" font-size="12.5" font-weight="bold" fill="#232F3E">Executives</text>
+<text x="1359.0" y="948" font-size="10.5" fill="#687078">KPI dashboard</text>
+<circle cx="183.5" cy="230.0" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="183.5" y="234.0" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+<circle cx="408.0" cy="230.0" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="408.0" y="234.0" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+<circle cx="624.0" cy="230.0" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="624.0" y="234.0" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+<circle cx="840.0" cy="230.0" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="840.0" y="234.0" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+<circle cx="1056.0" cy="230.0" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1056.0" y="234.0" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+<circle cx="1272.0" cy="230.0" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1272.0" y="234.0" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">6</text>
+<circle cx="1056.0" cy="560.0" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1056.0" y="564.0" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">7</text>
+<circle cx="1272.0" cy="560.0" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1272.0" y="564.0" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">8</text>
+<circle cx="1380.0" cy="747.5" r="11" fill="#232F3E" stroke="#ffffff" stroke-width="2"/>
+<text x="1380.0" y="751.5" font-size="11" font-weight="bold" fill="#ffffff" text-anchor="middle">9</text>
+<rect x="190" y="645" width="300" height="225" rx="8" fill="#ffffff" stroke="#9AA5B1"/>
+<text x="202" y="667" font-size="13" font-weight="bold" fill="#232F3E">Data flow</text>
+<circle cx="210" cy="682" r="8" fill="#232F3E"/>
+<text x="210" y="686" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">1</text>
+<text x="226" y="686" font-size="11" fill="#232F3E">Transactions streamed to Firehose</text>
+<circle cx="210" cy="701" r="8" fill="#232F3E"/>
+<text x="210" y="705" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">2</text>
+<text x="226" y="705" font-size="11" fill="#232F3E">Firehose delivers gzip JSON to raw</text>
+<circle cx="210" cy="720" r="8" fill="#232F3E"/>
+<text x="210" y="724" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">3</text>
+<text x="226" y="724" font-size="11" fill="#232F3E">Glue job reads raw JSON</text>
+<circle cx="210" cy="739" r="8" fill="#232F3E"/>
+<text x="210" y="743" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">4</text>
+<text x="226" y="743" font-size="11" fill="#232F3E">Writes partitioned Parquet</text>
+<circle cx="210" cy="758" r="8" fill="#232F3E"/>
+<text x="210" y="762" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">5</text>
+<text x="226" y="762" font-size="11" fill="#232F3E">Aggregation job reads curated</text>
+<circle cx="210" cy="777" r="8" fill="#232F3E"/>
+<text x="210" y="781" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">6</text>
+<text x="226" y="781" font-size="11" fill="#232F3E">Writes KPI tables (aggregated)</text>
+<circle cx="210" cy="796" r="8" fill="#232F3E"/>
+<text x="210" y="800" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">7</text>
+<text x="226" y="800" font-size="11" fill="#232F3E">Athena results imported to SPICE</text>
+<circle cx="210" cy="815" r="8" fill="#232F3E"/>
+<text x="210" y="819" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">8</text>
+<text x="226" y="819" font-size="11" fill="#232F3E">SPICE serves QuickSight</text>
+<circle cx="210" cy="834" r="8" fill="#232F3E"/>
+<text x="210" y="838" font-size="9.5" font-weight="bold" fill="#ffffff" text-anchor="middle">9</text>
+<text x="226" y="838" font-size="11" fill="#232F3E">Executives view the dashboard</text>
+<line x1="202" y1="856" x2="234" y2="856" stroke="#6B7785" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="242" y="860" font-size="11" fill="#545B64">metadata and query flows</text>
+</svg>
